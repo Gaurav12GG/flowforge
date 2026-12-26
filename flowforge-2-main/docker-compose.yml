@@ -1,0 +1,34 @@
+# docker compose up --build   →  http://localhost:8000
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flowforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flowforge}
+      POSTGRES_DB: flowforge
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U flowforge"], interval: 5s, timeout: 5s, retries: 10 }
+
+  app:                       # API + web UI + (by default) an embedded worker and scheduler
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://flowforge:${POSTGRES_PASSWORD:-flowforge}@db:5432/flowforge
+    ports: ["${PORT:-8000}:8000"]
+
+  # Optional: scale execution out. Set RUN_WORKER=0 on `app`, then:  docker compose up --scale worker=3
+  worker:
+    build: .
+    profiles: [scale]
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://flowforge:${POSTGRES_PASSWORD:-flowforge}@db:5432/flowforge
+    command: ["python", "-m", "app.worker"]
+
+volumes:
+  pgdata:
